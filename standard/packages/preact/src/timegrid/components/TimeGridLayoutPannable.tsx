@@ -713,7 +713,10 @@ export class TimeGridLayoutPannable extends BaseComponent<TimeGridLayoutPannable
   only rerenders when the mounted window actually shifts.
   */
   private reconcileDayScroll() {
-    if (this.dayScroller) {
+    // Gated on the option because Scroller.x reads scrollLeft AND getComputedStyle (for RTL
+    // normalization), which forces a style recalc. componentDidUpdate runs on every measured
+    // size change, so an unconditional read would tax everyone who never opted in.
+    if (this.dayScroller && this.context.options.virtualization) {
       this.colVirtualizer.handleScroll(this.dayScrollX = this.dayScroller.x)
     }
   }

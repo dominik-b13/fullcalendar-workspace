@@ -61,13 +61,18 @@ export class TimeGridCols extends DateComponent<TimeGridColsProps> { // TODO: re
     const colEndIndex = props.colEndIndex ?? cells.length
     const visibleCells = isVirtual ? cells.slice(colStartIndex, colEndIndex) : cells
 
+    // `?? 0` is load-bearing on the pre-measurement frame: virtualization is active but
+    // colWidth isn't known yet, and the window is empty. Zero-width spacers render as
+    // nothing; multiplying by undefined would put NaN into a style.
+    const spacerColWidth = colWidth ?? 0
+
     return (
       <div
         role={props.role as any /* !!! */}
         className={joinClassNames(props.className, classNames.flexRow)}
         ref={this.handleRootEl}
       >
-        {isVirtual && renderColSpacer(colStartIndex * colWidth, 'spacer-start')}
+        {isVirtual && renderColSpacer(colStartIndex * spacerColWidth, 'spacer-start')}
         {visibleCells.map((cell, cellI) => {
           // absolute index: seg arrays are full-length, and only the true first column
           // is borderless
@@ -108,7 +113,7 @@ export class TimeGridCols extends DateComponent<TimeGridColsProps> { // TODO: re
             />
           )
         })}
-        {isVirtual && renderColSpacer((cells.length - colEndIndex) * colWidth, 'spacer-end')}
+        {isVirtual && renderColSpacer((cells.length - colEndIndex) * spacerColWidth, 'spacer-end')}
       </div>
     )
   }

@@ -57,12 +57,17 @@ export class DayGridHeaderRow<BaseRenderProps extends { isDisabled: boolean }, R
     for (let i = 0; i < cellStartIndex; i++) {
       col += dataConfigs[i].colSpan || 1
     }
-    const spacerStartWidth = col * colWidth
 
     let trailingColCount = 0
     for (let i = cellEndIndex; i < dataConfigs.length; i++) {
       trailingColCount += dataConfigs[i].colSpan || 1
     }
+
+    // `?? 0` is load-bearing on the pre-measurement frame: virtualization is active but
+    // colWidth isn't known yet, and the window is empty. Zero-width spacers render as
+    // nothing; multiplying by undefined would put NaN into a style.
+    const spacerColWidth = colWidth ?? 0
+    const spacerStartWidth = col * spacerColWidth
 
     return (
       <div
@@ -101,7 +106,7 @@ export class DayGridHeaderRow<BaseRenderProps extends { isDisabled: boolean }, R
             />
           )
         })}
-        {isVirtual && renderColSpacer(trailingColCount * colWidth, 'spacer-end')}
+        {isVirtual && renderColSpacer(trailingColCount * spacerColWidth, 'spacer-end')}
       </div>
     )
   }
