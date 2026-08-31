@@ -216,6 +216,89 @@ describe('vresource column virtualization', () => {
       })
     })
 
+    // Drag/drop and selection resolve targets through TimeGridCols.queryHit, which does
+    // arithmetic against the FULL canvas width and indexes the FULL `cells` array. Both
+    // survive windowing by construction, but these pin it down at a scroll offset far from
+    // column 0, where an off-by-startIndex would show up.
+    it('drops an event onto the correct resource when scrolled', async () => {
+      await ignoreResizeObserverLoops(async () => {
+        let dropInfo = null
+        const calendar = initCalendar({
+          editable: true,
+          events: [
+            {
+              title: 'ev',
+              className: 'ev',
+              start: '2015-11-16T02:00:00',
+              end: '2015-11-16T03:00:00',
+              resourceId: 'r20',
+            },
+          ],
+          eventDrop(info) {
+            dropInfo = info
+          },
+        })
+        await waitTimeout()
+
+        const viewWrapper = new ResourceTimeGridViewWrapper(calendar)
+        await scrollXTo(viewWrapper, DAY_MIN_WIDTH * 20)
+
+        // r20 is mounted (we scrolled to it); drop it two columns over
+        const mounted = getMountedResourceIds(viewWrapper)
+        expect(mounted).toContain('r20')
+        expect(mounted).toContain('r22')
+
+        await new Promise<void>((resolve) => {
+          $('.ev').simulate('drag', {
+            localPoint: { top: 1, left: '50%' },
+            end: viewWrapper.timeGrid.getPoint('r22', '2015-11-16T05:00:00Z'),
+            callback() {
+              resolve()
+            },
+          })
+        })
+        await waitTimeout()
+
+        expect(dropInfo).toBeTruthy()
+        const resources = dropInfo.event.getResources()
+        expect(resources.length).toBe(1)
+        expect(resources[0].id).toBe('r22')
+      })
+    })
+
+    it('selects a range on the correct resource when scrolled', async () => {
+      await ignoreResizeObserverLoops(async () => {
+        let selectInfo = null
+        const calendar = initCalendar({
+          selectable: true,
+          select(info) {
+            selectInfo = info
+          },
+        })
+        await waitTimeout()
+
+        const viewWrapper = new ResourceTimeGridViewWrapper(calendar)
+        await scrollXTo(viewWrapper, DAY_MIN_WIDTH * 20)
+
+        const mounted = getMountedResourceIds(viewWrapper)
+        const resourceId = mounted[Math.floor(mounted.length / 2)]
+
+        await new Promise<void>((resolve) => {
+          $.simulateByPoint('drag', {
+            point: viewWrapper.timeGrid.getPoint(resourceId, '2015-11-16T02:00:00Z'),
+            end: viewWrapper.timeGrid.getPoint(resourceId, '2015-11-16T04:00:00Z'),
+            callback() {
+              resolve()
+            },
+          })
+        })
+        await waitTimeout()
+
+        expect(selectInfo).toBeTruthy()
+        expect(selectInfo.resource.id).toBe(resourceId)
+      })
+    })
+
     describe('with datesAboveResources over multiple days', () => {
       pushOptions({
         initialView: 'resourceTimeGridWeek',
