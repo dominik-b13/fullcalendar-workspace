@@ -29,7 +29,8 @@ export const OPTION_REFINERS = {
   // --------------
 
   schedulerLicenseKey: String,
-  virtualization: Boolean,
+  // NOTE: `virtualization` now lives in standard's BASE_OPTION_REFINERS, because the
+  // timegrid layouts that consume it are there. Premium still sees it via BaseOptions.
 
   // Resource
   // --------

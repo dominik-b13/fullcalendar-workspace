@@ -4,6 +4,7 @@ import { joinClassNames } from '../../util/html'
 import { RefMap } from '../../util/RefMap'
 import type { Ref } from 'react'
 import { RowConfig } from '../header-tier'
+import { renderColSpacer } from './util'
 import { DayGridHeaderCell } from './DayGridHeaderCell'
 import classNames from '../../styles.module.css'
 
@@ -19,6 +20,13 @@ export interface DayGridHeaderRowProps<BaseRenderProps, RenderProps> extends Row
   rowIndex?: number // 0-based ... optional?... for aria only?
   rowLevel: number // 0 is closest to body, higher-up is ++
   borderBottom?: boolean
+
+  // virtualization (optional)
+  // `dataConfigs` stays FULL; only the render is windowed. indices are into dataConfigs,
+  // NOT into columns — cells carry colSpans, so the two differ. derive them with
+  // computeSpannedCellRange()
+  cellStartIndex?: number
+  cellEndIndex?: number // exclusive
 }
 
 export class DayGridHeaderRow<BaseRenderProps extends { isDisabled: boolean }, RenderProps extends { text: string, isDisabled: boolean }> extends BaseComponent<DayGridHeaderRowProps<BaseRenderProps, RenderProps>> {
@@ -34,6 +42,27 @@ export class DayGridHeaderRow<BaseRenderProps extends { isDisabled: boolean }, R
   render() {
     const { props, context } = this
     const { options } = context
+    const { dataConfigs, colWidth } = props
+    const isVirtual = props.cellStartIndex != null
+    const cellStartIndex = props.cellStartIndex ?? 0
+    const cellEndIndex = props.cellEndIndex ?? dataConfigs.length
+    const visibleConfigs = isVirtual
+      ? dataConfigs.slice(cellStartIndex, cellEndIndex)
+      : dataConfigs
+
+    // running ABSOLUTE column index — cells span, so it advances by colSpan, not by 1.
+    // seeded by summing the spans skipped before the window, which also gives the
+    // leading spacer's width
+    let col = 0
+    for (let i = 0; i < cellStartIndex; i++) {
+      col += dataConfigs[i].colSpan || 1
+    }
+    const spacerStartWidth = col * colWidth
+
+    let trailingColCount = 0
+    for (let i = cellEndIndex; i < dataConfigs.length; i++) {
+      trailingColCount += dataConfigs[i].colSpan || 1
+    }
 
     return (
       <div
@@ -50,20 +79,29 @@ export class DayGridHeaderRow<BaseRenderProps extends { isDisabled: boolean }, R
           height: props.height,
         }}
       >
-        {props.dataConfigs.map((dataConfig, cellI) => (
-          <DayGridHeaderCell
-            key={dataConfig.key}
-            renderConfig={props.renderConfig}
-            dataConfig={dataConfig}
-            borderStart={Boolean(cellI)}
-            colWidth={props.colWidth}
-            viewportWidth={props.viewportWidth}
-            innerHeightRef={this.innerHeightRefMap.createRef(dataConfig.key)}
-            cellIsNarrow={props.cellIsNarrow}
-            cellIsMicro={props.cellIsMicro}
-            rowLevel={props.rowLevel}
-          />
-        ))}
+        {isVirtual && renderColSpacer(spacerStartWidth, 'spacer-start')}
+        {visibleConfigs.map((dataConfig, i) => {
+          const cellI = cellStartIndex + i
+          const colIndex = col
+          col += dataConfig.colSpan || 1
+
+          return (
+            <DayGridHeaderCell
+              key={dataConfig.key}
+              renderConfig={props.renderConfig}
+              dataConfig={dataConfig}
+              borderStart={Boolean(cellI)}
+              colWidth={props.colWidth}
+              viewportWidth={props.viewportWidth}
+              innerHeightRef={this.innerHeightRefMap.createRef(dataConfig.key)}
+              cellIsNarrow={props.cellIsNarrow}
+              cellIsMicro={props.cellIsMicro}
+              rowLevel={props.rowLevel}
+              colIndex={colIndex}
+            />
+          )
+        })}
+        {isVirtual && renderColSpacer(trailingColCount * colWidth, 'spacer-end')}
       </div>
     )
   }

@@ -21,7 +21,9 @@ import { type Ref, createRef } from 'react'
 import classNames from '../../styles.module.css'
 import { DayGridHeaderRow } from '../../daygrid/components/DayGridHeaderRow'
 import { RowConfig } from '../../daygrid/header-tier'
-import { computeColWidth, dayMicroWidth } from '../../daygrid/components/util'
+import { computeColWidth, computeSpannedCellRange, dayMicroWidth } from '../../daygrid/components/util'
+import { Virtualizer } from '../../scrollgrid/virtualizer'
+import { debounce } from '../../util/debounce'
 import { TimeSlatMeta } from "../time-slat-meta"
 import { TimeGridRange } from "../TimeColsSeg"
 import { TimeGridAllDayHeader } from "./TimeGridAllDayHeader"
@@ -91,6 +93,13 @@ interface TimeGridLayoutPannableState {
   slatInnerHeight?: number
 }
 
+/*
+Columns are far more expensive to mount than timeline slots (each runs its own seg
+placement) and much wider (>= dayMinWidth, typically 100-200px vs ~30px), so a smaller
+overscan buys the same pixel buffer against the scroll debounce for less work.
+*/
+const COL_OVERSCAN = 2
+
 export class TimeGridLayoutPannable extends BaseComponent<TimeGridLayoutPannableProps, TimeGridLayoutPannableState> {
   state: TimeGridLayoutPannableState = {
     headerTierHeights: [],
@@ -130,6 +139,34 @@ export class TimeGridLayoutPannable extends BaseComponent<TimeGridLayoutPannable
   private dayScroller: ScrollerSyncerInterface
   private timeScroller: ScrollerSyncerInterface
 
+  // Column Virtualization
+  // -----------------------------------------------------------------------------------------------
+  // Mirrors computeColWidth's result so the virtualizer's closures can read it. Only ever
+  // consulted once viewportSize is non-zero, at which point clientWidth (and therefore
+  // colWidth) is known.
+  private colWidth?: number
+  private dayScrollX = 0
+
+  private boundForceUpdate = () => {
+    if (this._isUnmounting) return
+    this.forceUpdate()
+  }
+
+  /*
+  One virtualizer, not one-per-header-tier (which is what resource-timeline does). Every
+  size here is an integer multiple of a single uniform colWidth, so each header tier's
+  window is *derivable* from the body's via computeSpannedCellRange. That makes header and
+  body provably aligned rather than coincidentally aligned, and avoids duplicating scroll
+  state across tiers.
+  */
+  private colVirtualizer = new Virtualizer<DayTableCell>(
+    (cell) => cell.key,
+    (_key, index) => index * (this.colWidth ?? this.props.dayMinWidth),
+    () => this.colWidth ?? this.props.dayMinWidth,
+    this.boundForceUpdate,
+    COL_OVERSCAN,
+  )
+
   render() {
     const {
       props,
@@ -162,8 +199,31 @@ export class TimeGridLayoutPannable extends BaseComponent<TimeGridLayoutPannable
 
     const colCount = props.cells.length
     const [canvasWidth, colWidth] = computeColWidth(colCount, props.dayMinWidth, clientWidth)
+    this.colWidth = colWidth
     const cellIsMicro = colWidth != null && colWidth <= dayMicroWidth
     const cellIsNarrow = cellIsMicro || (colWidth != null && colWidth <= options.dayNarrowWidth)
+
+    /* virtualize columns */
+
+    // `colWidth == null` is ambiguous: either "not measured yet" or "columns fit, so no
+    // horizontal scrolling". Only the MEASURED fit may disable. Writing this as the obvious
+    // `colWidth == null` would disable on the very first paint (clientWidth is undefined
+    // then) and mount every column — exactly what virtualization exists to prevent.
+    // While unmeasured, the virtualizer's viewportSize is still 0 and computePositions
+    // returns an empty window, so the first paint mounts nothing and the second — after
+    // handleClientWidth lands — mounts the real window.
+    const virtualizationDisabled =
+      !options.virtualization ||
+      forPrint ||
+      (clientWidth != null && colWidth == null)
+
+    const colPositions = this.colVirtualizer.computePositions(props.cells, virtualizationDisabled)
+    const colStartIndex = virtualizationDisabled
+      ? undefined
+      : (colPositions.length ? colPositions[0].index : 0)
+    const colEndIndex = virtualizationDisabled
+      ? undefined
+      : (colPositions.length ? colPositions[colPositions.length - 1].index + 1 : 0)
 
     const slatCnt = props.slatMetas.length
     const [slatHeight, slatLiquidHeight] = computeSlatHeight( // TODO: memo?
@@ -275,22 +335,34 @@ export class TimeGridLayoutPannable extends BaseComponent<TimeGridLayoutPannable
                   className={canvasWidth == null ? classNames.liquid : ''}
                   style={{ width: canvasWidth }}
                 >
-                  {props.headerTiers.map((rowConfig, tierNum) => (
-                    <DayGridHeaderRow
-                      {...rowConfig}
-                      key={tierNum}
-                      role='row'
-                      rowIndex={tierNum}
-                      borderBottom={tierNum < props.headerTiers.length - 1}
-                      height={state.headerTierHeights[tierNum]}
-                      colWidth={colWidth}
-                      viewportWidth={clientWidth}
-                      innerHeightRef={headerMainInnerHeightRefMap.createRef(tierNum)}
-                      cellIsNarrow={cellIsNarrow}
-                      cellIsMicro={cellIsMicro}
-                      rowLevel={props.headerTiers.length - tierNum - 1}
-                    />
-                  ))}
+                  {props.headerTiers.map((rowConfig, tierNum) => {
+                    // cells span, so the body's column window maps to a different index
+                    // range per tier
+                    const [cellStartIndex, cellEndIndex] = colStartIndex == null
+                      ? [undefined, undefined]
+                      : computeSpannedCellRange(rowConfig.dataConfigs, colStartIndex, colEndIndex)
+
+                    return (
+                      <DayGridHeaderRow
+                        {...rowConfig}
+                        key={tierNum}
+                        role='row'
+                        rowIndex={tierNum}
+                        borderBottom={tierNum < props.headerTiers.length - 1}
+                        height={state.headerTierHeights[tierNum]}
+                        colWidth={colWidth}
+                        viewportWidth={clientWidth}
+                        innerHeightRef={headerMainInnerHeightRefMap.createRef(tierNum)}
+                        cellIsNarrow={cellIsNarrow}
+                        cellIsMicro={cellIsMicro}
+                        rowLevel={props.headerTiers.length - tierNum - 1}
+
+                        // virtualization
+                        cellStartIndex={cellStartIndex}
+                        cellEndIndex={cellEndIndex}
+                      />
+                    )
+                  })}
                 </div>
                 {Boolean(endScrollbarWidth) && (
                   <div
@@ -553,6 +625,10 @@ export class TimeGridLayoutPannable extends BaseComponent<TimeGridLayoutPannable
                     slatHeight={slatHeight}
                     cellIsNarrow={cellIsNarrow}
                     cellIsMicro={cellIsMicro}
+
+                    // virtualization
+                    colStartIndex={colStartIndex}
+                    colEndIndex={colEndIndex}
                   />
 
                   {!simplePrint && (
@@ -625,6 +701,21 @@ export class TimeGridLayoutPannable extends BaseComponent<TimeGridLayoutPannable
   componentDidUpdate() {
     this.updateScrollers()
     this.updateSlatHeight()
+    this.reconcileDayScroll()
+  }
+
+  /*
+  Catches programmatic x-scrolls we never received a scroll event for — notably
+  TimeGridLayout.resetScroll(), which zeroes the day scroller from the PARENT on date
+  navigation. Reconciling here rather than threading a forcedScroll prop down means we
+  don't duplicate the parent's scrollTimeReset policy, and it catches any other
+  programmatic scroll for free. handleScroll() no-ops when the value is unchanged, and
+  only rerenders when the mounted window actually shifts.
+  */
+  private reconcileDayScroll() {
+    if (this.dayScroller) {
+      this.colVirtualizer.handleScroll(this.dayScrollX = this.dayScroller.x)
+    }
   }
 
   componentWillUnmount() {
@@ -657,6 +748,12 @@ export class TimeGridLayoutPannable extends BaseComponent<TimeGridLayoutPannable
   private handleClientWidth = (clientWidth: number) => {
     if (this._isUnmounting) return
     this.setState({ clientWidth })
+
+    // This is the MAIN scroller's client width, which excludes its vertical scrollbar; the
+    // header and all-day scrollers are that much wider (compensated by the endScrollbarWidth
+    // filler). So the header's trailing ~15px sits outside this viewport — absorbed by
+    // COL_OVERSCAN, which is worth at least a whole column.
+    this.colVirtualizer.handleViewportSize(clientWidth)
   }
 
   private handleClientHeight = (clientHeight: number) => {
@@ -728,8 +825,29 @@ export class TimeGridLayoutPannable extends BaseComponent<TimeGridLayoutPannable
     setRef(this.props.dayScrollerRef, this.dayScroller)
     setRef(this.props.timeScrollerRef, this.timeScroller)
 
+    // registered once: updateScrollers()/handleChildren() only rebinds the child Scrollers,
+    // it doesn't touch the syncer's own emitter
+    this.dayScroller.addScrollListener(this.handleDayScroll)
+
     this.updateScrollers()
   }
+
+  /*
+  HACKY, mirroring ResourceTimelineLayoutNormal.handleTimeScroll: deliberately NOT gated on
+  isDevice, because programmatic scrollLeft assignments must drive virtualization too.
+  Scroller.x is RTL-normalized (0 is always inline-start), so the spacer math needs no
+  RTL special-casing.
+  */
+  private handleDayScroll = (_isDevice: boolean, x: number) => {
+    this.dayScrollX = x
+    this.requestDayScroll()
+  }
+
+  private dayScrollDebounce = debounce(() => {
+    this.colVirtualizer.handleScroll(this.dayScrollX)
+  }, 10)
+  private requestDayScroll = this.dayScrollDebounce[0]
+  private cancelDayScroll = this.dayScrollDebounce[1]
 
   updateScrollers() {
     this.dayScroller.handleChildren([
@@ -746,6 +864,8 @@ export class TimeGridLayoutPannable extends BaseComponent<TimeGridLayoutPannable
   }
 
   destroyScrollers() {
+    this.dayScroller.removeScrollListener(this.handleDayScroll)
+    this.cancelDayScroll()
     setRef(this.props.dayScrollerRef, null)
     setRef(this.props.timeScrollerRef, null)
   }

@@ -41,6 +41,9 @@ export interface TimeGridColProps {
   borderStart: boolean
   isNarrow: boolean
   isMicro: boolean
+  // 0-based ABSOLUTE column index. emitted as aria-colindex so the announced position
+  // stays correct when columns are virtualized and DOM order no longer implies it
+  colIndex?: number
 
   // content
   fgEventSegs: (TimeGridRange & EventRangeProps)[]
@@ -100,6 +103,7 @@ export class TimeGridCol extends BaseComponent<TimeGridColProps> {
         <div
           role='gridcell'
           aria-disabled
+          aria-colindex={props.colIndex != null ? 1 + props.colIndex : undefined}
           className={joinClassNames(
             generateClassName(options.dayLaneClass, renderProps),
             baseClassName,
@@ -122,6 +126,7 @@ export class TimeGridCol extends BaseComponent<TimeGridColProps> {
         attrs={{
           ...props.attrs,
           role: 'gridcell',
+          'aria-colindex': props.colIndex != null ? 1 + props.colIndex : undefined,
           ...(dateMeta.isToday ? { 'aria-current': 'date' } : {}),
           'data-date': formatDayString(props.date),
         }}

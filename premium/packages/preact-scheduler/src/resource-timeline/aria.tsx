@@ -1,6 +1,6 @@
+import { type ItemPosition } from '@fullcalendar/preact/protected-api'
 import { isEntityGroup } from '../resource/common/resource-hierarchy'
 import { type GroupCellLayout, type RowLayout } from './resource-layout'
-import { type ItemPosition } from './virtual/virtualizer'
 
 export interface AriaBodyRow {
   layout: RowLayout

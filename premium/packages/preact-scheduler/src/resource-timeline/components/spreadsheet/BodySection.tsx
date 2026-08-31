@@ -1,4 +1,4 @@
-import { BaseComponent, RefMap } from '@fullcalendar/preact/protected-api'
+import { BaseComponent, type ItemPosition, RefMap } from '@fullcalendar/preact/protected-api'
 import classNames from '@fullcalendar/preact/protected-styles'
 import { ROW_BORDER_WIDTH } from '@full-ui/headless-grid'
 import { ResourceGroupSubrow } from "./ResourceGroupSubrow"
@@ -6,7 +6,6 @@ import { ResourceGroupHeaderSubrow } from "./ResourceGroupHeaderSubrow"
 import { ResourceSubrow } from "./ResourceSubrow"
 import { GroupCellLayout, GroupRowLayout, ResourceRowLayout } from "../../resource-layout"
 import { ColSpec } from '../../structs'
-import { ItemPosition } from '../../virtual/virtualizer'
 import { joinClassNames } from '@fullcalendar/preact/public-api'
 
 export interface BodySectionProps {

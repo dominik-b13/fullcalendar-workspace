@@ -45,6 +45,61 @@ export function computeColWidth(colCount: number, colMinWidth: number, viewportW
   return [viewportWidth, undefined]
 }
 
+// Column Virtualization
+// -------------------------------------------------------------------------------------------------
+
+/*
+When columns are virtualized, the row still spans the full canvas width and only the
+in-viewport columns are mounted. The gap on either side is held open by a spacer, which
+keeps the row's coordinate origin at column 0. That's what lets abs-positioned segs keep
+using absolute coordinates (computeHorizontalsFromSeg) and lets queryHit keep measuring
+positionLeft from the true origin — no re-origining needed, unlike timeline's clipStart.
+
+Spacers carry role=presentation so they stay out of the a11y tree and, importantly, out of
+the `[role=gridcell]` lists that getCellEl() indexes into.
+*/
+export function renderColSpacer(width: number | undefined, key: string): ReactNode {
+  return width ? (
+    <div
+      key={key}
+      role="presentation"
+      style={{ width, flexGrow: 0, flexShrink: 0 }}
+    />
+  ) : null
+}
+
+/*
+Maps an absolute column window onto a header tier whose cells carry colSpans, returning
+the [start, end) range of dataConfigs that intersect it. A spanning cell straddling either
+edge of the window is included, so it renders rather than being clipped away.
+*/
+export function computeSpannedCellRange(
+  dataConfigs: { colSpan?: number }[],
+  colStartIndex: number,
+  colEndIndex: number,
+): [cellStartIndex: number, cellEndIndex: number] {
+  let cellStart = 0
+  let col = 0
+
+  while (cellStart < dataConfigs.length) {
+    const span = dataConfigs[cellStart].colSpan || 1
+    if (col + span > colStartIndex) {
+      break
+    }
+    col += span
+    cellStart++
+  }
+
+  let cellEnd = cellStart
+
+  while (cellEnd < dataConfigs.length && col < colEndIndex) {
+    col += dataConfigs[cellEnd].colSpan || 1
+    cellEnd++
+  }
+
+  return [cellStart, cellEnd]
+}
+
 // Positioning
 // -------------------------------------------------------------------------------------------------
 
@@ -161,8 +216,12 @@ export function getRowEl(rootEl: HTMLElement, row: number): HTMLElement {
   return rootEl.querySelectorAll('[role=row]')[row] as HTMLElement
 }
 
-export function getCellEl(rowEl: HTMLElement, col: number): HTMLElement {
-  return rowEl.querySelectorAll('[role=gridcell]')[col] as HTMLElement
+/*
+`col` is always the absolute column index. When columns are virtualized, only the window
+is mounted, so rebase onto the first mounted column before indexing the DOM.
+*/
+export function getCellEl(rowEl: HTMLElement, col: number, colStartIndex = 0): HTMLElement {
+  return rowEl.querySelectorAll('[role=gridcell]')[col - colStartIndex] as HTMLElement
 }
 
 // Header Formatting

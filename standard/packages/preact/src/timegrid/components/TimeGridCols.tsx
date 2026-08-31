@@ -7,7 +7,7 @@ import { EventRangeProps } from '../../component-util/event-rendering'
 import { Hit } from '../../interactions/hit'
 import { isPropsEqualShallow } from '../../util/object'
 import { memoize } from '../../util/memoize'
-import { computeColFromPosition, getCellEl } from '../../daygrid/components/util'
+import { computeColFromPosition, getCellEl, renderColSpacer } from '../../daygrid/components/util'
 import classNames from '../../styles.module.css'
 import { TimeGridRange } from '../TimeColsSeg'
 import { TimeGridCol } from './TimeGridCol'
@@ -34,6 +34,11 @@ export interface TimeGridColsProps {
   eventResizeByCol: EventSegUiInteractionState<TimeGridRange>[]
   eventSelection: string
 
+  // virtualization (optional)
+  // `cells` and the per-col seg arrays stay FULL; only the render is windowed
+  colStartIndex?: number // absolute index of first mounted col
+  colEndIndex?: number // exclusive
+
   // dimensions
   colWidth?: number
   slatHeight: number | undefined
@@ -50,6 +55,11 @@ export class TimeGridCols extends DateComponent<TimeGridColsProps> { // TODO: re
 
   render() {
     const { props } = this
+    const { cells, colWidth } = props
+    const isVirtual = props.colStartIndex != null
+    const colStartIndex = props.colStartIndex ?? 0
+    const colEndIndex = props.colEndIndex ?? cells.length
+    const visibleCells = isVirtual ? cells.slice(colStartIndex, colEndIndex) : cells
 
     return (
       <div
@@ -57,39 +67,48 @@ export class TimeGridCols extends DateComponent<TimeGridColsProps> { // TODO: re
         className={joinClassNames(props.className, classNames.flexRow)}
         ref={this.handleRootEl}
       >
-        {props.cells.map((cell, col) => (
-          <TimeGridCol
-            key={cell.key}
-            dateProfile={props.dateProfile}
-            nowDate={props.nowDate}
-            nowMs={props.nowMs}
-            todayRange={props.todayRange}
-            date={cell.date}
-            isMajor={cell.isMajor}
-            slatCnt={props.slatCnt}
-            renderProps={cell.renderProps}
-            attrs={cell.attrs}
-            dateSpanProps={cell.dateSpanProps}
-            forPrint={props.forPrint}
-            borderStart={Boolean(col)}
-            isNarrow={props.cellIsNarrow}
-            isMicro={props.cellIsMicro}
+        {isVirtual && renderColSpacer(colStartIndex * colWidth, 'spacer-start')}
+        {visibleCells.map((cell, cellI) => {
+          // absolute index: seg arrays are full-length, and only the true first column
+          // is borderless
+          const col = colStartIndex + cellI
 
-            // content
-            fgEventSegs={props.fgEventSegsByCol[col]}
-            bgEventSegs={props.bgEventSegsByCol[col]}
-            businessHourSegs={props.businessHourSegsByCol[col]}
-            nowIndicatorSegs={props.nowIndicatorSegsByCol[col]}
-            dateSelectionSegs={props.dateSelectionSegsByCol[col]}
-            eventDrag={props.eventDragByCol[col]}
-            eventResize={props.eventResizeByCol[col]}
-            eventSelection={props.eventSelection}
+          return (
+            <TimeGridCol
+              key={cell.key}
+              dateProfile={props.dateProfile}
+              nowDate={props.nowDate}
+              nowMs={props.nowMs}
+              todayRange={props.todayRange}
+              date={cell.date}
+              isMajor={cell.isMajor}
+              slatCnt={props.slatCnt}
+              renderProps={cell.renderProps}
+              attrs={cell.attrs}
+              dateSpanProps={cell.dateSpanProps}
+              forPrint={props.forPrint}
+              borderStart={Boolean(col)}
+              isNarrow={props.cellIsNarrow}
+              isMicro={props.cellIsMicro}
+              colIndex={col}
 
-            // dimensions
-            width={props.colWidth}
-            slatHeight={props.slatHeight}
-          />
-        ))}
+              // content
+              fgEventSegs={props.fgEventSegsByCol[col]}
+              bgEventSegs={props.bgEventSegsByCol[col]}
+              businessHourSegs={props.businessHourSegsByCol[col]}
+              nowIndicatorSegs={props.nowIndicatorSegsByCol[col]}
+              dateSelectionSegs={props.dateSelectionSegsByCol[col]}
+              eventDrag={props.eventDragByCol[col]}
+              eventResize={props.eventResizeByCol[col]}
+              eventSelection={props.eventSelection}
+
+              // dimensions
+              width={props.colWidth}
+              slatHeight={props.slatHeight}
+            />
+          )
+        })}
+        {isVirtual && renderColSpacer((cells.length - colEndIndex) * colWidth, 'spacer-end')}
       </div>
     )
   }
@@ -136,7 +155,9 @@ export class TimeGridCols extends DateComponent<TimeGridColsProps> { // TODO: re
         allDay: false,
         ...cell.dateSpanProps,
       },
-      getDayEl: () => getCellEl(this.rootEl, col),
+      // the root spans the full canvas even when windowed, so `left`/`right` above need no
+      // adjustment — only the DOM lookup rebases onto the first mounted column
+      getDayEl: () => getCellEl(this.rootEl, col, this.props.colStartIndex),
       rect: {
         left,
         right,

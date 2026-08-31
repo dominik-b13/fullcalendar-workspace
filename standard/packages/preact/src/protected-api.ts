@@ -171,6 +171,9 @@ export { Ruler } from './scrollgrid/Ruler'
 
 export { RefMap } from './util/RefMap'
 
+export { Virtualizer, computeShift } from './scrollgrid/virtualizer'
+export type { ItemPosition } from './scrollgrid/virtualizer'
+
 export { NowTimer } from './NowTimer'
 export type {
   ContentGenerator, DidMountHandler, WillUnmountHandler, MountInfo,
