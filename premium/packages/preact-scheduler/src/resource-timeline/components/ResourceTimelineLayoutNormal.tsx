@@ -24,6 +24,9 @@ import {
   generateClassName,
   debounce,
   computeViewBorderless,
+  computeShift,
+  type ItemPosition,
+  Virtualizer,
 } from '@fullcalendar/preact/protected-api'
 import classNames from '@fullcalendar/preact/protected-styles'
 import { createRef, type Ref } from 'react'
@@ -57,7 +60,6 @@ import { ResizableTwoCol } from './ResizableTwoCol'
 import { BodySection } from './spreadsheet/BodySection'
 import { HeaderRow } from './spreadsheet/HeaderRow'
 import { SuperHeaderCell } from './spreadsheet/SuperHeaderCell'
-import { computeShift, type ItemPosition, Virtualizer } from '../virtual/virtualizer'
 import { AriaProxyRows, buildAriaBodyRows, buildAriaCellAttrs } from '../aria'
 
 interface ResourceTimelineLayoutNormalProps {

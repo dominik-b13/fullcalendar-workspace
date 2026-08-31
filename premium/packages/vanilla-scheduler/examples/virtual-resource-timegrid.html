@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset='utf-8' />
+
+<link rel='stylesheet' href='../../../../standard/packages/vanilla/dist/skeleton.css' />
+<link rel='stylesheet' href='../../../../standard/packages/vanilla/dist/themes/classic/theme.css' />
+<link rel='stylesheet' href='../../../../standard/packages/vanilla/dist/themes/classic/palette.css' />
+
+<script src='../../../../standard/packages/vanilla/dist/all/global.js'></script>
+<script src='../../../../standard/packages/vanilla/dist/themes/classic/global.js'></script>
+<script src='../dist/all/global.js'></script>
+<script>
+
+  var RESOURCE_COUNT = 300;
+  var calendar;
+
+  document.addEventListener('DOMContentLoaded', function() {
+    var calendarEl = document.getElementById('calendar');
+
+    calendar = new FullCalendar.Calendar(calendarEl, {
+      // dayMinWidth is what makes this view horizontally scrollable at all — without it
+      // the columns squeeze to fit and there is nothing to virtualize
+      dayMinWidth: 200,
+      virtualization: true,
+
+      initialView: 'resourceTimeGridDay',
+      initialDate: '2023-01-07',
+      height: 700,
+      editable: true,
+      selectable: true,
+      nowIndicator: true,
+      dayMaxEvents: true,
+      headerToolbar: {
+        left: 'today prev,next',
+        center: 'title',
+        right: 'resourceTimeGridDay,resourceTimeGridWeek'
+      },
+      resources: buildExampleResources(),
+      events: buildExampleEvents(),
+
+      // for the getCellEl regression check — these two must always agree, including
+      // after scrolling far from column 0
+      dateClick: function(info) {
+        console.log(
+          'dateClick — dayEl says:', info.dayEl.getAttribute('data-resource-id'),
+          '| info says:', info.resource && info.resource.id,
+          '| match:', info.dayEl.getAttribute('data-resource-id') === (info.resource && info.resource.id)
+        );
+      },
+    });
+
+    calendar.render();
+    wireControls();
+  });
+
+  function buildExampleResources() {
+    var resources = [];
+    for (var i = 0; i < RESOURCE_COUNT; i++) {
+      resources.push({
+        id: 'r' + i,
+        title: 'Room ' + i,
+      });
+    }
+    return resources;
+  }
+
+  function buildExampleEvents() {
+    var events = [];
+    for (var i = 0; i < RESOURCE_COUNT; i++) {
+      // timed
+      events.push({
+        id: 't' + i,
+        resourceId: 'r' + i,
+        start: '2023-01-07T0' + (i % 8 + 1) + ':00:00',
+        end: '2023-01-07T1' + (i % 8) + ':00:00',
+        title: 'Timed ' + i,
+      });
+      // overlapping timed, to exercise per-column stacking
+      if (i % 3 === 0) {
+        events.push({
+          id: 'o' + i,
+          resourceId: 'r' + i,
+          start: '2023-01-07T0' + (i % 8 + 2) + ':30:00',
+          end: '2023-01-07T1' + (i % 8) + ':30:00',
+          title: 'Overlap ' + i,
+        });
+      }
+      // all-day, for the "row height must not jitter while panning" check
+      if (i % 2 === 0) {
+        events.push({
+          id: 'a' + i,
+          resourceId: 'r' + i,
+          start: '2023-01-07',
+          allDay: true,
+          title: 'All-day ' + i,
+        });
+      }
+    }
+    return events;
+  }
+
+  // Reports the numbers the verification checklist asks for.
+  function wireControls() {
+    document.getElementById('count').addEventListener('click', function() {
+      var root = document.getElementById('calendar');
+      // Only the TIMED LANES are windowed. The header and the all-day row stay whole
+      // by design, so their counts should equal RESOURCE_COUNT.
+      document.getElementById('readout').textContent =
+        'mounted day lanes: ' + root.querySelectorAll('.fc-timegrid-day[data-resource-id]').length +
+        '  |  header cells (whole): ' + root.querySelectorAll('[role=columnheader][data-resource-id]').length +
+        '  |  total resources: ' + RESOURCE_COUNT;
+    });
+
+    document.getElementById('toggle').addEventListener('click', function() {
+      var on = !calendar.getOption('virtualization');
+      calendar.setOption('virtualization', on);
+      document.getElementById('toggle').textContent = 'virtualization: ' + (on ? 'ON' : 'OFF');
+    });
+
+    document.getElementById('dates-above').addEventListener('click', function() {
+      var on = !calendar.getOption('datesAboveResources');
+      calendar.setOption('datesAboveResources', on);
+      document.getElementById('dates-above').textContent = 'datesAboveResources: ' + (on ? 'ON' : 'OFF');
+    });
+
+    document.getElementById('rtl').addEventListener('click', function() {
+      var rtl = calendar.getOption('direction') !== 'rtl';
+      calendar.setOption('direction', rtl ? 'rtl' : 'ltr');
+      document.getElementById('rtl').textContent = 'direction: ' + (rtl ? 'RTL' : 'LTR');
+    });
+  }
+
+</script>
+<style>
+
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: Arial, Helvetica Neue, Helvetica, sans-serif;
+    font-size: 14px;
+  }
+
+  #controls {
+    max-width: 1100px;
+    margin: 20px auto 0;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  #readout {
+    font-family: monospace;
+  }
+
+  #calendar {
+    max-width: 1100px;
+    margin: 20px auto 50px;
+  }
+
+</style>
+</head>
+<body>
+
+  <div id='controls'>
+    <button id='count' type='button'>count mounted cells</button>
+    <button id='toggle' type='button'>virtualization: ON</button>
+    <button id='dates-above' type='button'>datesAboveResources: OFF</button>
+    <button id='rtl' type='button'>direction: LTR</button>
+    <span id='readout'></span>
+  </div>
+
+  <div id='calendar'></div>
+
+</body>
+</html>

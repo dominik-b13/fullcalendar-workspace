@@ -301,6 +301,10 @@ export const BASE_OPTION_REFINERS = {
   dayMaxEvents: identity as Identity<boolean | number>,
   dayMaxEventRows: identity as Identity<boolean | number>,
   dayMinWidth: Number,
+  // mounts only the rows/columns within the scroll viewport. lives here rather than in
+  // premium because the timegrid layouts that consume it are here; resource-timeline
+  // reads the same option
+  virtualization: Boolean,
   slotHeaderInterval: createDuration,
 
   // in core because more-popover needs it

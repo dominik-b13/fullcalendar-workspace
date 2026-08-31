@@ -45,6 +45,38 @@ export function computeColWidth(colCount: number, colMinWidth: number, viewportW
   return [viewportWidth, undefined]
 }
 
+// Column Virtualization
+// -------------------------------------------------------------------------------------------------
+
+/*
+When columns are virtualized, the row still spans the full canvas width and only the
+in-viewport columns are mounted. The gap on either side is held open by a spacer, which
+keeps the row's coordinate origin at column 0. That's what lets abs-positioned segs keep
+using absolute coordinates (computeHorizontalsFromSeg) and lets queryHit keep measuring
+positionLeft from the true origin — no re-origining needed, unlike timeline's clipStart.
+
+Spacers carry role=presentation so they stay out of the a11y tree and, importantly, out of
+the `[role=gridcell]` lists that getCellEl() indexes into.
+
+Both spacers stay mounted for as long as the row is virtualized, even at zero width. When
+the window jumps far enough that no cell keys overlap, the reconciler removes every old
+cell before inserting the new ones; if the spacers came and went with them, the row's
+content would momentarily be empty and the browser would clamp the scroll container's
+scrollLeft to 0. That clamp is invisible in the end state (scrollWidth is back to normal by
+the time anything measures it) but it resets the pane, and ScrollerSyncer then propagates
+the 0 to every other pane. Keeping a permanently-mounted node at each end avoids it.
+*/
+export function renderColSpacer(width: number, key: string): ReactNode {
+  return (
+    <div
+      key={key}
+      role="presentation"
+      style={{ width, flexGrow: 0, flexShrink: 0 }}
+    />
+  )
+}
+
+
 // Positioning
 // -------------------------------------------------------------------------------------------------
 
@@ -161,8 +193,12 @@ export function getRowEl(rootEl: HTMLElement, row: number): HTMLElement {
   return rootEl.querySelectorAll('[role=row]')[row] as HTMLElement
 }
 
-export function getCellEl(rowEl: HTMLElement, col: number): HTMLElement {
-  return rowEl.querySelectorAll('[role=gridcell]')[col] as HTMLElement
+/*
+`col` is always the absolute column index. When columns are virtualized, only the window
+is mounted, so rebase onto the first mounted column before indexing the DOM.
+*/
+export function getCellEl(rowEl: HTMLElement, col: number, colStartIndex = 0): HTMLElement {
+  return rowEl.querySelectorAll('[role=gridcell]')[col - colStartIndex] as HTMLElement
 }
 
 // Header Formatting
