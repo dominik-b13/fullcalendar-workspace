@@ -104,9 +104,11 @@
   function wireControls() {
     document.getElementById('count').addEventListener('click', function() {
       var root = document.getElementById('calendar');
+      // Only the TIMED LANES are windowed. The header and the all-day row stay whole
+      // by design, so their counts should equal RESOURCE_COUNT.
       document.getElementById('readout').textContent =
-        'mounted gridcells: ' + root.querySelectorAll('[role=gridcell]').length +
-        '  |  columnheaders: ' + root.querySelectorAll('[role=columnheader]').length +
+        'mounted day lanes: ' + root.querySelectorAll('.fc-timegrid-day[data-resource-id]').length +
+        '  |  header cells (whole): ' + root.querySelectorAll('[role=columnheader][data-resource-id]').length +
         '  |  total resources: ' + RESOURCE_COUNT;
     });
 

@@ -21,9 +21,6 @@ export interface DayGridHeaderCellProps<BaseRenderProps, RenderProps> {
   cellIsNarrow: boolean
   cellIsMicro: boolean
   rowLevel: number
-  // 0-based ABSOLUTE column index of this cell's first spanned column. emitted as
-  // aria-colindex so the announced position survives column virtualization
-  colIndex?: number
 }
 
 interface DayGridHeaderCellState {
@@ -124,7 +121,6 @@ export class DayGridHeaderCell<BaseRenderProps extends { isDisabled: boolean }, 
         attrs={{
           role: 'columnheader',
           'aria-colspan': dataConfig.colSpan,
-          'aria-colindex': props.colIndex != null ? 1 + props.colIndex : undefined,
           ...dataConfig.attrs,
         }}
         className={joinClassNames(

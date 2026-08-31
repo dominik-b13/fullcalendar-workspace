@@ -21,7 +21,7 @@ import { type Ref, createRef } from 'react'
 import classNames from '../../styles.module.css'
 import { DayGridHeaderRow } from '../../daygrid/components/DayGridHeaderRow'
 import { RowConfig } from '../../daygrid/header-tier'
-import { computeColWidth, computeSpannedCellRange, dayMicroWidth } from '../../daygrid/components/util'
+import { computeColWidth, dayMicroWidth } from '../../daygrid/components/util'
 import { Virtualizer } from '../../scrollgrid/virtualizer'
 import { debounce } from '../../util/debounce'
 import { TimeSlatMeta } from "../time-slat-meta"
@@ -153,11 +153,18 @@ export class TimeGridLayoutPannable extends BaseComponent<TimeGridLayoutPannable
   }
 
   /*
-  One virtualizer, not one-per-header-tier (which is what resource-timeline does). Every
-  size here is an integer multiple of a single uniform colWidth, so each header tier's
-  window is *derivable* from the body's via computeSpannedCellRange. That makes header and
-  body provably aligned rather than coincidentally aligned, and avoids duplicating scroll
-  state across tiers.
+  Windows the TIMED LANES only. That's where the cost is: every TimeGridCol runs its own
+  buildTimeGridSegPlacements pass and renders all of its events, while a header cell is a
+  single lightweight node.
+
+  The header is deliberately left whole, and not merely for cost. TimeGridCols renders
+  absolutely (classNames.fill) inside a canvas with an explicit width, so swapping its
+  children cannot disturb the scroll container's geometry. Header rows are in FLOW, and
+  windowing them makes the browser reset that pane's scrollLeft to 0 whenever the window
+  jumps far enough that no cell keys overlap -- which ScrollerSyncer then propagates to
+  every other pane, yanking the whole view back to the start. Virtualizing the header
+  needs the absolutely-positioned treatment resource-timeline gives TimelineHeaderRow;
+  until then, leaving it whole is both correct and nearly free.
   */
   private colVirtualizer = new Virtualizer<DayTableCell>(
     (cell) => cell.key,
@@ -335,34 +342,22 @@ export class TimeGridLayoutPannable extends BaseComponent<TimeGridLayoutPannable
                   className={canvasWidth == null ? classNames.liquid : ''}
                   style={{ width: canvasWidth }}
                 >
-                  {props.headerTiers.map((rowConfig, tierNum) => {
-                    // cells span, so the body's column window maps to a different index
-                    // range per tier
-                    const [cellStartIndex, cellEndIndex] = colStartIndex == null
-                      ? [undefined, undefined]
-                      : computeSpannedCellRange(rowConfig.dataConfigs, colStartIndex, colEndIndex)
-
-                    return (
-                      <DayGridHeaderRow
-                        {...rowConfig}
-                        key={tierNum}
-                        role='row'
-                        rowIndex={tierNum}
-                        borderBottom={tierNum < props.headerTiers.length - 1}
-                        height={state.headerTierHeights[tierNum]}
-                        colWidth={colWidth}
-                        viewportWidth={clientWidth}
-                        innerHeightRef={headerMainInnerHeightRefMap.createRef(tierNum)}
-                        cellIsNarrow={cellIsNarrow}
-                        cellIsMicro={cellIsMicro}
-                        rowLevel={props.headerTiers.length - tierNum - 1}
-
-                        // virtualization
-                        cellStartIndex={cellStartIndex}
-                        cellEndIndex={cellEndIndex}
-                      />
-                    )
-                  })}
+                  {props.headerTiers.map((rowConfig, tierNum) => (
+                    <DayGridHeaderRow
+                      {...rowConfig}
+                      key={tierNum}
+                      role='row'
+                      rowIndex={tierNum}
+                      borderBottom={tierNum < props.headerTiers.length - 1}
+                      height={state.headerTierHeights[tierNum]}
+                      colWidth={colWidth}
+                      viewportWidth={clientWidth}
+                      innerHeightRef={headerMainInnerHeightRefMap.createRef(tierNum)}
+                      cellIsNarrow={cellIsNarrow}
+                      cellIsMicro={cellIsMicro}
+                      rowLevel={props.headerTiers.length - tierNum - 1}
+                    />
+                  ))}
                 </div>
                 {Boolean(endScrollbarWidth) && (
                   <div
@@ -701,24 +696,6 @@ export class TimeGridLayoutPannable extends BaseComponent<TimeGridLayoutPannable
   componentDidUpdate() {
     this.updateScrollers()
     this.updateSlatHeight()
-    this.reconcileDayScroll()
-  }
-
-  /*
-  Catches programmatic x-scrolls we never received a scroll event for — notably
-  TimeGridLayout.resetScroll(), which zeroes the day scroller from the PARENT on date
-  navigation. Reconciling here rather than threading a forcedScroll prop down means we
-  don't duplicate the parent's scrollTimeReset policy, and it catches any other
-  programmatic scroll for free. handleScroll() no-ops when the value is unchanged, and
-  only rerenders when the mounted window actually shifts.
-  */
-  private reconcileDayScroll() {
-    // Gated on the option because Scroller.x reads scrollLeft AND getComputedStyle (for RTL
-    // normalization), which forces a style recalc. componentDidUpdate runs on every measured
-    // size change, so an unconditional read would tax everyone who never opted in.
-    if (this.dayScroller && this.context.options.virtualization) {
-      this.colVirtualizer.handleScroll(this.dayScrollX = this.dayScroller.x)
-    }
   }
 
   componentWillUnmount() {
@@ -836,8 +813,19 @@ export class TimeGridLayoutPannable extends BaseComponent<TimeGridLayoutPannable
   }
 
   /*
+  The SINGLE source of truth for the virtualizer's scroll position.
+
   HACKY, mirroring ResourceTimelineLayoutNormal.handleTimeScroll: deliberately NOT gated on
-  isDevice, because programmatic scrollLeft assignments must drive virtualization too.
+  isDevice, because programmatic scrollLeft assignments must drive virtualization too. That
+  includes TimeGridLayout.resetScroll()'s scrollTo({x: 0}) on date navigation — the syncer
+  writes scrollLeft synchronously but the resulting scroll events land here afterwards, so
+  the reset arrives on this path like any other.
+
+  Do NOT also poll dayScroller.x from componentDidUpdate to "catch" programmatic scrolls.
+  That aggregate reads (masterScroller || scrollers[0]).x, which goes stale mid-sync;
+  feeding a stale 0 back into the virtualizer collapses the window to the start AND, once
+  the syncer adopts that pane as master, drags every pane's real scroll back to 0.
+
   Scroller.x is RTL-normalized (0 is always inline-start), so the spacer math needs no
   RTL special-casing.
   */

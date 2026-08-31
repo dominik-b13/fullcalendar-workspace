@@ -57,48 +57,25 @@ positionLeft from the true origin — no re-origining needed, unlike timeline's 
 
 Spacers carry role=presentation so they stay out of the a11y tree and, importantly, out of
 the `[role=gridcell]` lists that getCellEl() indexes into.
+
+Both spacers stay mounted for as long as the row is virtualized, even at zero width. When
+the window jumps far enough that no cell keys overlap, the reconciler removes every old
+cell before inserting the new ones; if the spacers came and went with them, the row's
+content would momentarily be empty and the browser would clamp the scroll container's
+scrollLeft to 0. That clamp is invisible in the end state (scrollWidth is back to normal by
+the time anything measures it) but it resets the pane, and ScrollerSyncer then propagates
+the 0 to every other pane. Keeping a permanently-mounted node at each end avoids it.
 */
-export function renderColSpacer(width: number | undefined, key: string): ReactNode {
-  return width ? (
+export function renderColSpacer(width: number, key: string): ReactNode {
+  return (
     <div
       key={key}
       role="presentation"
       style={{ width, flexGrow: 0, flexShrink: 0 }}
     />
-  ) : null
+  )
 }
 
-/*
-Maps an absolute column window onto a header tier whose cells carry colSpans, returning
-the [start, end) range of dataConfigs that intersect it. A spanning cell straddling either
-edge of the window is included, so it renders rather than being clipped away.
-*/
-export function computeSpannedCellRange(
-  dataConfigs: { colSpan?: number }[],
-  colStartIndex: number,
-  colEndIndex: number,
-): [cellStartIndex: number, cellEndIndex: number] {
-  let cellStart = 0
-  let col = 0
-
-  while (cellStart < dataConfigs.length) {
-    const span = dataConfigs[cellStart].colSpan || 1
-    if (col + span > colStartIndex) {
-      break
-    }
-    col += span
-    cellStart++
-  }
-
-  let cellEnd = cellStart
-
-  while (cellEnd < dataConfigs.length && col < colEndIndex) {
-    col += dataConfigs[cellEnd].colSpan || 1
-    cellEnd++
-  }
-
-  return [cellStart, cellEnd]
-}
 
 // Positioning
 // -------------------------------------------------------------------------------------------------
